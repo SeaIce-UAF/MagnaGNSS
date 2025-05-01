@@ -3,16 +3,16 @@
 Created on Tue Sep  3 16:54:33 2024
 
 Modified: Dec 17 2024
+Amended: May 1, 2025 by MegaVolts
+@author: AcCap, MegaVolts
 
-
-@author: AcCap
 """
-import sys
+import os
 import numpy as np
 import matplotlib.pyplot as pl
 import pandas as pd
 from datetime import timedelta
- 
+
 
 try:
     from geopy import distance
@@ -21,13 +21,12 @@ except ModuleNotFoundError as e:
     raise e
 
 # %% functions
-def read_events(filename_events,path):
+def read_events(filename_events, filepath):
     
     eventsB=pd.DataFrame([])
     if filename_events.split('.')[-1]=='txt':
-        events=pd.read_csv(path+'\\'+filename_events,header=5, sep=',',
+        events=pd.read_csv(os.path.join(filepath,filename_events), header=5, sep=',',
                            names=['TOW','WNc','Source','Polarity','Offset' ,'Offset_TOW','RxClkBias' ,'PVTAge'])
-        
 
         events['time']=[gps_to_datetime(events.WNc[i], events.TOW[i]) for i in range(len(events))]
         
@@ -38,7 +37,7 @@ def read_events(filename_events,path):
         eventsB.reset_index(drop=True, inplace=True)
         
     elif filename_events.split('.')[-1]=='pos':
-        events=pd.read_csv(path+'\\'+filename_events,header=9, sep='\s+', 
+        events=pd.read_csv(os.path.join(filepath, filename_events), header=9, sep=r'\s+',
                            names=['date', 'GPST', 'lat', 'lon', 'height', 'Q', 'ns',
                                   'sdn', 'sde', 'sdu', 'sdne', 'sdeu', 'sdun', 'age', 'ratio',])
         events['time']=pd.to_datetime(events['date']+' '+events['GPST'])
@@ -356,11 +355,22 @@ def get_d(events,loc0):
     events['d']=np.array(d)
     
     
-    
-
+filename_events = "gnss_magnaprobe/mg2_1150.25_.A_SBF_ExtEvent1.txt"
+filename_cont = "gnss_magnaprobe/Mg2_1150.pos"
+file_magna = "magnaprobe/precip_beo_line_magnaprobe-geodel_20240425.00.dat"
+filepath = "/storage/data/UAF-data/working_a/PRECIP-2025/20240425-beo/"
+file_save='PPK_Magna.csv'
+file_saveB='PPK_Magna_B.csv'
+plot=True
+dt_min=0.1
+window=1
+tolerance=1
+DeltaH=8
+DeltaS=16.6
+useEvents=True
 def merge(filename_events, filename_cont, file_magna,
          file_save='PPK_Magna.csv', file_saveB='PPK_Magna_B.csv',
-         path='\\', plot=True,
+         filepath='', plot=True,
          dt_min=0.1, window=1, tolerance=1, DeltaH=8, DeltaS=16.6,
          useEvents=True):
     """ 
@@ -376,8 +386,8 @@ def merge(filename_events, filename_cont, file_magna,
         Filename for saving data. The default is 'PPK_Magna.csv'.
     file_saveB : TYPE, optional
         Filename for saving events from button B. The default is 'PPK_Magna_B.csv'.
-    path: string, optional
-        path of files. The default is '\\'.
+    filepath: string, optional
+        path of files. The default is empty
     plot : TYPE, optional
         Produce plot to check sync. The default is True.
     dt_min : TYPE, optional
@@ -409,15 +419,12 @@ def merge(filename_events, filename_cont, file_magna,
     
     
     # read files
-    events,eventsB=read_events(filename_events,path)
-            
-    cont=pd.read_csv(path+'\\'+filename_cont,header=9, sep='\s+', 
-                       names=['date', 'GPST', 'lat', 'lon', 'height', 'Q', 'ns',
-                              'sdn', 'sde', 'sdu', 'sdne', 'sdeu', 'sdun', 'age', 'ratio'])
+    events, eventsB=read_events(filename_events,filepath)
+    cont = pd.read_csv(os.path.join(filepath, filename_cont), header=9, sep=r'\s+', names=['date', 'GPST', 'lat', 'lon', 'height', 'Q', 'ns', 'sdn', 'sde', 'sdu', 'sdne', 'sdeu', 'sdun', 'age', 'ratio'])
 
     cont['time']=pd.to_datetime(cont['date']+' '+cont['GPST'])
     
-    magna=pd.read_csv(path+'\\'+file_magna,skiprows=4,
+    magna=pd.read_csv(os.path.join(filepath, file_magna), skiprows=4,
                      names=["TIMESTAMP","RECORD","Counter","DepthCm","BattVolts",
                             "latitude_a","latitude_b","Longitude_a","Longitude_b","fix_quality",
                             "nmbr_satellites","HDOP","altitudeB","DepthVolts","LatitudeDDDDD","LongitudeDDDDD",
@@ -458,15 +465,21 @@ def merge(filename_events, filename_cont, file_magna,
         for t in eventsB.time:
                pl.plot([t,t],ylim,'--r')
                
-        pl.plot([t,t],ylim,'--k',label='EventsA')  
-        pl.plot([t,t],ylim,'--r',label='EventsB')   
+        pl.plot([t, t],ylim,'--k',label='EventsA')
+        pl.plot([t, t],ylim,'--r',label='EventsB')
         if eventsA_empty:
             pl.plot([],[],'--g',label='GPS Magnaprobe timestamps')        
         pl.legend()
-        pl.xlabel('time')
-        pl.ylabel('h (m ASL)')   
-        pl.title('Merge quality check')
 
+        # Plot only for the time period of the magnaprobe
+        t_start = magna['time'].iloc[0].value/1e9/60/60/24
+        t_end = magna['time'].iloc[-1].value/1e9/60/60/24
+        pl.xlim([t_start, t_end])
+
+        pl.ylabel('h (m ASL)')
+        pl.xlabel('time')
+        pl.title('Merge quality check')
+        pl.show()
 
     # filter events too near
     events2=filterDoubleClick(events,dt_min=dt_min)
@@ -476,8 +489,7 @@ def merge(filename_events, filename_cont, file_magna,
     
     # get mean of continous data
     eventsB2=cont_to_events(cont,eventsB,dt_mean=dt_mean)
-    
-    
+
     # merge with magnaprobe data
     events2=add_magna(events2,magna,dt_magnaprobe=0,tolerance=tolerance)
 
@@ -494,7 +506,7 @@ def merge(filename_events, filename_cont, file_magna,
     events2.Q=np.int32(events2.Q)
     events2.ns=np.int32(events2.ns)
     #save files
-    events2.to_csv(path+'\\'+file_save,index=False,
+    events2.to_csv(os.path.join(filepath, file_save), index=False,
                    columns=['time','Counter','lat', 'lon', 'height','DepthCm',  
                             'sdn', 'sde', 'sdu','sdne', 'sdeu', 'sdun', 'age', 'ratio', 
                             'lat_std', 'lon_std', 'height_std','Q','ns',
@@ -505,28 +517,26 @@ def merge(filename_events, filename_cont, file_magna,
         eventsB2=eventsB2.round(decimals)
         eventsB2.Q=np.int32(eventsB2.Q)
         eventsB2.ns=np.int32(eventsB2.ns)
-        eventsB2.to_csv(path+'\\'+file_saveB,index=False,
+        eventsB2.to_csv(os.path.join(filepath, file_saveB), index=False,
                        columns=['time','lat', 'lon', 'height',  
                                 'sdn', 'sde', 'sdu','sdne', 'sdeu', 'sdun', 'age', 'ratio', 
                                 'lat_std', 'lon_std', 'height_std','Q','ns'])
     
-
-    
     return events2,eventsB2
-    
+
 #%% Main
 
 
 # if __name__ == "__main__":
-       
-        
+
+
 #     if len(sys.argv) > 3:
 #         # Print the arguments passed in from the command line
 #         # print("Arguments passed in from the command line:")
 #         kwargs = dict(arg.split('=') for arg in sys.argv[1:] if '=' in arg)
 #         # Print the keyword arguments
 #         if kwargs:
-           
+
 #             # print("Keyword arguments passed in from the command line:")
 #             for key, value in kwargs.items():
 #                 print(f"{key}: {value}")
@@ -535,10 +545,10 @@ def merge(filename_events, filename_cont, file_magna,
 #             merge(sys.argv[1],sys.argv[2],sys.argv[3],)
 #     elif len(sys.argv) == 3:
 #         merge(sys.argv[1],sys.argv[2],sys.argv[3],)
-    
-        
+
+
 #     else:
-#         print("""Missing arguments!! Syntax: mergeMagna.py file_events file_cont file_Magna  plot=True, dt_min=0.1, dt_mean=0.5, tolerance=0.1, DeltaH=8, DeltaS=17 
+#         print("""Missing arguments!! Syntax: mergeMagna.py file_events file_cont file_Magna  plot=True, dt_min=0.1, dt_mean=0.5, tolerance=0.1, DeltaH=8, DeltaS=17
 #               Parameters
 #               ----------
 #               filename_events : TYPE
@@ -551,8 +561,8 @@ def merge(filename_events, filename_cont, file_magna,
 #                   Filename for saving data. The default is 'PPK_Magna.csv'.
 #               file_saveB : TYPE, optional
 #                   Filename for saving events from button B. The default is 'PPK_Magna_B.csv'.
-#               path: string, optional
-#                   path of files. The default is '\\'.
+#               filepath: string, optional
+#                   filepath of files. The default is ''.
 #               plot : TYPE, optional
 #                   Produce plot to check sync. The default is True.
 #               dt_min : TYPE, optional
